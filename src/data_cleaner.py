@@ -81,7 +81,7 @@ DEFAULT_BASELINE_PATH = PROJECT_ROOT / "models" / "feature_baseline.json"
 # --------------------------------------------------------------------------- #
 # 核心契约：12 维纯单向特征表（顺序即训练/推理的列序，禁止随意调整）
 #
-# 整改说明：从 12 维双向降为 12 维纯单向。所有依赖反向报文才能算出来的量
+# 整改说明：从 16 维双向降为 12 维纯单向。所有依赖反向报文才能算出来的量
 # （后向包数/字节、后向平均包长、down_up_ratio、以及双向合计的 flow_byts_s /
 # flow_pkts_s）全部删除。理由是 DDoS 的攻击流量本身不维护连接状态，检测侧
 # 只应依赖"看入向包就能算出来"的量；这样 Scapy 只抓入向也能 1:1 复现。
@@ -638,7 +638,7 @@ def build_baseline(train_df: pd.DataFrame) -> Dict[str, object]:
             "quantile": 0.95,
             "note": (
                 "以正常流量为参照: 阶段三用 mean/p95 描述偏离倍数, 用 median 兜底。"
-                "flow_byts_s / totlen_bwd_pkts 等特征为强重尾分布(mean 被极端值抬高), "
+                "fwd_byts_s / fwd_pkt_len_max 等特征为强重尾分布(mean 被极端值抬高), "
                 "对比解释时优先用 median 与 p95, mean 仅作参考。"
             ),
         },

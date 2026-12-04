@@ -458,6 +458,7 @@ class LiveDDoSSniffer:
         self.consecutive_windows = max(1, int(consecutive_windows))
         self.attack_ratio_threshold = float(attack_ratio_threshold)
         self.max_flows = int(max_flows)
+        self.bpf_filter = bpf_filter
         self.min_packets_for_model = max(1, int(min_packets_for_model))
         self.model_skip_zero_payload = bool(model_skip_zero_payload)
         self.streak_min_hits = max(1, int(streak_min_hits))

@@ -13,7 +13,7 @@
 
 3. **低误报阈值调优**
    对 LightGBM 的概率输出遍历 [0.5, 0.7, 0.8, 0.85, 0.9, 0.95]，量化高阈值
-   如何把 FPR 压下去、代价是多少 Recall —— 这是"阈值 0.85"这条设计决策的
+   如何把 FPR 压下去、代价是多少 Recall —— 这是"阈值 0.95"这条设计决策的
    实验依据。
 
 4. **全局可解释性**
@@ -23,7 +23,7 @@
 ----
 ``models/lgbm_ddos.pkl``           训练好的 LightGBM
 ``models/shap_explainer.pkl``      预构建的 TreeExplainer
-``data/processed/confusion_matrix.png``  LightGBM 混淆矩阵（0.50 / 0.85 双阈值）
+``data/processed/confusion_matrix.png``  LightGBM 混淆矩阵（0.50 / 0.95 双阈值）
 ``data/processed/shap_summary.png``      全局特征贡献蜂群图
 
 用法
@@ -94,7 +94,7 @@ DEFAULT_CM_PNG = PROJECT_ROOT / "data" / "processed" / "confusion_matrix.png"
 DEFAULT_SHAP_PNG = PROJECT_ROOT / "data" / "processed" / "shap_summary.png"
 
 THRESHOLD_GRID: Tuple[float, ...] = (0.5, 0.7, 0.8, 0.85, 0.9, 0.95)
-DEPLOY_THRESHOLD = 0.85  # 系统级低误报阈值（与阶段五的在线判定保持一致）
+DEPLOY_THRESHOLD = 0.95  # 系统级低误报阈值（与阶段五的在线判定保持一致）
 
 # LightGBM 主模型超参：偏保守的容量 + 强正则，避免在 12 维上过拟合到噪声
 LGBM_PARAMS = dict(
@@ -578,7 +578,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
 
     # ---------------- 5) 混淆矩阵 ----------------
-    hr("5. LightGBM 混淆矩阵（0.50 与 0.85 双阈值对比）")
+    hr(f"5. LightGBM 混淆矩阵（0.50 与 {DEPLOY_THRESHOLD:.2f} 双阈值对比）")
     cm_path = Path(args.cm_out)
     plot_confusion_matrices(y_test, proba_test, cm_path, cjk_font)
     cm_main = confusion_matrix(y_test, (proba_test >= 0.5).astype(np.int8), labels=[0, 1])
