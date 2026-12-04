@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# IDE / 工具
+.idea/
+.vscode/
+
+# 本地记忆与临时产物
+.memsearch/
+*.log
+*.tmp
+
+# 原始数据集（36 MB，本地保留，不入库）
+data/raw/
+
+# 中间截图（docs/images 里已保留文档要用的副本）
+browser-screenshots/
+
+# 16 维旧版备份（本地保留）
+backup/
+
+# 系统文件
+.DS_Store
+Thumbs.db

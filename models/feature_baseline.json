@@ -1,0 +1,135 @@
+{
+  "meta": {
+    "generated_at": "2026-12-04T14:36:40",
+    "dataset": "CIC-DDoS2019 (dhoogla/cicddos2019 parquet)",
+    "split": "train",
+    "filter": "label == 0 (Benign)",
+    "n_samples": 35130,
+    "quantile": 0.95,
+    "note": "以正常流量为参照: 阶段三用 mean/p95 描述偏离倍数, 用 median 兜底。flow_byts_s / totlen_bwd_pkts 等特征为强重尾分布(mean 被极端值抬高), 对比解释时优先用 median 与 p95, mean 仅作参考。"
+  },
+  "feature_order": [
+    "flow_duration",
+    "tot_fwd_pkts",
+    "totlen_fwd_pkts",
+    "fwd_pkt_len_max",
+    "fwd_pkt_len_mean",
+    "fwd_pkt_len_std",
+    "fwd_pkts_s",
+    "fwd_byts_s",
+    "syn_flag_cnt",
+    "ack_flag_cnt",
+    "rst_flag_cnt",
+    "protocol"
+  ],
+  "baseline": {
+    "flow_duration": {
+      "display_name": "流持续时间",
+      "unit": "us",
+      "mean": 18186745.305778537,
+      "median": 48518.0,
+      "p95": 117088955.5,
+      "p99": 118423455.45,
+      "max": 119997515.0
+    },
+    "tot_fwd_pkts": {
+      "display_name": "前向包总数",
+      "unit": "packets",
+      "mean": 13.460091090236265,
+      "median": 2.0,
+      "p95": 46.0,
+      "p99": 126.70999999999913,
+      "max": 20444.0
+    },
+    "totlen_fwd_pkts": {
+      "display_name": "前向总载荷字节数",
+      "unit": "bytes",
+      "mean": 1308.3528892684315,
+      "median": 82.0,
+      "p95": 5627.0,
+      "p99": 20663.36999999996,
+      "max": 208524.0
+    },
+    "fwd_pkt_len_max": {
+      "display_name": "前向最大包长",
+      "unit": "bytes",
+      "mean": 242.50375747224595,
+      "median": 41.0,
+      "p95": 1219.5499999999956,
+      "p99": 2896.0,
+      "max": 3625.0
+    },
+    "fwd_pkt_len_mean": {
+      "display_name": "前向平均包长",
+      "unit": "bytes",
+      "mean": 60.54910483310747,
+      "median": 34.0,
+      "p95": 202.49080810546704,
+      "p99": 610.25,
+      "max": 2131.0
+    },
+    "fwd_pkt_len_std": {
+      "display_name": "前向包长标准差",
+      "unit": "bytes",
+      "mean": 70.24444471434789,
+      "median": 0.0,
+      "p95": 357.07617950439226,
+      "p99": 849.5967340087877,
+      "max": 1448.5830078125
+    },
+    "fwd_pkts_s": {
+      "display_name": "前向包速率",
+      "unit": "packets/s",
+      "mean": 15035.680331029245,
+      "median": 42.80043232846896,
+      "p95": 10000.0,
+      "p99": 451616.1616161528,
+      "max": 3000000.0
+    },
+    "fwd_byts_s": {
+      "display_name": "前向字节速率",
+      "unit": "bytes/s",
+      "mean": 2712904.486346139,
+      "median": 1279.1551828004087,
+      "p95": 188282.52468870723,
+      "p99": 7049588.477366057,
+      "max": 1891000000.0
+    },
+    "syn_flag_cnt": {
+      "display_name": "SYN 标志位计数",
+      "unit": "count",
+      "mean": 0.002476515798462852,
+      "median": 0.0,
+      "p95": 0.0,
+      "p99": 0.0,
+      "max": 1.0
+    },
+    "ack_flag_cnt": {
+      "display_name": "ACK 标志位计数",
+      "unit": "count",
+      "mean": 0.289980074010817,
+      "median": 0.0,
+      "p95": 1.0,
+      "p99": 1.0,
+      "max": 1.0
+    },
+    "rst_flag_cnt": {
+      "display_name": "RST 标志位计数",
+      "unit": "count",
+      "mean": 0.11730714489040706,
+      "median": 0.0,
+      "p95": 1.0,
+      "p99": 1.0,
+      "max": 1.0
+    },
+    "protocol": {
+      "display_name": "协议号",
+      "unit": "code",
+      "mean": 9.853743239396527,
+      "median": 6.0,
+      "p95": 17.0,
+      "p99": 17.0,
+      "max": 17.0
+    }
+  }
+}

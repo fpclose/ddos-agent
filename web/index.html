@@ -1,0 +1,1324 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>基于Python的DDoS流量检测系统</title>
+
+<!-- 国内 CDN 优先，加载失败自动回退 jsDelivr -->
+<link rel="stylesheet"
+      href="https://cdn.staticfile.net/twitter-bootstrap/5.3.3/css/bootstrap.min.css"
+      onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css'" />
+<script src="https://cdn.staticfile.net/echarts/5.5.0/echarts.min.js"></script>
+<script>
+  if (typeof echarts === 'undefined') {
+    document.write('<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"><\/script>');
+  }
+</script>
+
+<style>
+  :root {
+    --bg: #0a1120;
+    --panel: #121c2f;
+    --panel-2: #16223a;
+    --line: #22304a;
+    --text: #e6edf7;
+    --muted: #8ea3c2;
+    --accent: #3b82f6;
+    --danger: #ef4444;
+    --success: #22c55e;
+    --warning: #f59e0b;
+    --model: #2f81f7;
+    --rule: #f0883e;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1200px 600px at 10% -10%, rgba(59, 130, 246, .16), transparent 60%),
+      radial-gradient(900px 500px at 90% 0%, rgba(239, 68, 68, .10), transparent 55%),
+      var(--bg);
+    color: var(--text);
+    font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+    min-height: 100vh;
+  }
+
+  /* ---------------- 顶部导航 ---------------- */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 26px;
+    border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, rgba(18, 28, 47, .96), rgba(18, 28, 47, .72));
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; font-size: 19px; font-weight: 700; letter-spacing: .5px; }
+  .brand .logo {
+    width: 32px; height: 32px; border-radius: 9px;
+    background: linear-gradient(135deg, #3b82f6, #22d3ee);
+    display: grid; place-items: center; font-size: 17px;
+    box-shadow: 0 0 18px rgba(59, 130, 246, .5);
+  }
+  .brand small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); letter-spacing: 1px; }
+
+  .ws-state { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .ws-dot { width: 9px; height: 9px; border-radius: 50%; background: #64748b; box-shadow: 0 0 0 3px rgba(100, 116, 139, .18); }
+  .ws-dot.on  { background: var(--success); box-shadow: 0 0 0 3px rgba(34, 197, 94, .18); animation: pulse 2s infinite; }
+  .ws-dot.off { background: var(--danger); box-shadow: 0 0 0 3px rgba(239, 68, 68, .18); }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+
+  /* ---------------- 布局 ---------------- */
+  .wrap { padding: 18px 26px 40px; max-width: 1680px; margin: 0 auto; }
+
+  .panel {
+    background: linear-gradient(180deg, rgba(22, 34, 58, .92), rgba(18, 28, 47, .92));
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px 18px;
+  }
+  .panel-title {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 14px; font-weight: 600; color: var(--text); margin-bottom: 12px;
+  }
+  .panel-title .bar { width: 3px; height: 14px; border-radius: 2px; background: linear-gradient(180deg, #3b82f6, #22d3ee); }
+
+  /* ---------------- 控制面板 ---------------- */
+  .controls { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-end; }
+  .ctrl-group { display: flex; flex-direction: column; gap: 6px; }
+  .ctrl-group label { font-size: 12px; color: var(--muted); letter-spacing: .3px; }
+  .form-select, .form-control { background-color: #0e1729; border-color: var(--line); color: var(--text); }
+  .form-select:focus, .form-control:focus {
+    background-color: #0e1729; color: var(--text); border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, .2);
+  }
+  .form-select option { background-color: #0e1729; }
+
+  .thr-box { min-width: 260px; }
+  .thr-head { display: flex; justify-content: space-between; align-items: baseline; }
+  .thr-value { font-size: 18px; font-weight: 700; color: #22d3ee; font-variant-numeric: tabular-nums; }
+  input[type="range"] { width: 100%; accent-color: #3b82f6; cursor: pointer; }
+  .thr-ticks { display: flex; justify-content: space-between; font-size: 10px; color: #5d7290; margin-top: 2px; }
+
+  .btn-monitor { min-width: 132px; font-weight: 600; }
+
+  /* ---------------- 指标卡 ---------------- */
+  .kpi-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin-top: 14px; }
+  .kpi {
+    position: relative; overflow: hidden;
+    background: linear-gradient(160deg, rgba(22, 34, 58, .95), rgba(15, 24, 41, .95));
+    border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px;
+  }
+  .kpi::after {
+    content: ""; position: absolute; right: -30px; top: -30px; width: 110px; height: 110px;
+    background: radial-gradient(circle, rgba(59, 130, 246, .22), transparent 70%);
+  }
+  .kpi .k-label { font-size: 12px; color: var(--muted); letter-spacing: .4px; }
+  .kpi .k-main { font-size: 26px; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .kpi .k-sub { font-size: 11.5px; color: var(--muted); margin-top: 6px; line-height: 1.6; }
+  .kpi .k-sub b { color: #c9d8ef; font-weight: 600; }
+
+  .k-green { color: var(--success); }
+  .k-red { color: var(--danger); }
+  .k-blue { color: #60a5fa; }
+  .k-yellow { color: var(--warning); }
+
+  /* ---------------- 图表 ---------------- */
+  .charts-grid { display: grid; grid-template-columns: 1.65fr 1fr; gap: 14px; margin-top: 14px; }
+  .charts-grid .panel { padding-bottom: 10px; }
+  #trendChart { width: 100%; height: 300px; }
+  #pieChart { width: 100%; height: 300px; }
+
+  /* ---------------- 告警表 ---------------- */
+  .alerts-panel { margin-top: 14px; }
+  .table-wrap { max-height: 380px; overflow-y: auto; border-radius: 10px; }
+  table.alerts { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.alerts thead th {
+    position: sticky; top: 0; z-index: 2;
+    background: #16223a; color: var(--muted); font-weight: 500; font-size: 12px;
+    padding: 9px 10px; text-align: left; white-space: nowrap;
+    border-bottom: 1px solid var(--line);
+  }
+  table.alerts tbody td { padding: 9px 10px; border-bottom: 1px solid rgba(34, 48, 74, .7); vertical-align: middle; }
+  table.alerts tbody tr:hover { background: rgba(59, 130, 246, .07); }
+  .empty { color: var(--muted); text-align: center; padding: 26px 0 !important; }
+
+  .badge-engine { font-size: 11px; padding: 5px 8px; border-radius: 6px; font-weight: 600; white-space: nowrap; }
+  .bg-model { background: rgba(47, 129, 247, .18); color: #7db6ff; border: 1px solid rgba(47, 129, 247, .45); }
+  .bg-rule  { background: rgba(240, 136, 62, .18); color: #f6b26b; border: 1px solid rgba(240, 136, 62, .45); }
+
+  .sev-high { color: var(--danger); font-weight: 700; }
+  .sev-mid  { color: var(--warning); font-weight: 600; }
+
+  .flow-cell { font-family: Consolas, "Courier New", monospace; font-size: 12px; color: #cfe0f7; }
+  .flow-cell .arrow { color: var(--muted); margin: 0 5px; }
+
+  .btn-explain {
+    font-size: 12px; padding: 4px 10px; border-radius: 7px;
+    border: 1px solid rgba(59, 130, 246, .55); color: #9dc4ff; background: rgba(59, 130, 246, .10);
+    white-space: nowrap; transition: .18s;
+  }
+  .btn-explain:hover { background: rgba(59, 130, 246, .24); color: #d6e6ff; }
+
+  /* ---------------- 弹窗 ---------------- */
+  .modal-mask {
+    display: none; position: fixed; inset: 0; z-index: 1050;
+    background: rgba(3, 8, 18, .78); backdrop-filter: blur(3px);
+    align-items: center; justify-content: center; padding: 24px;
+  }
+  .modal-mask.show { display: flex; }
+  .modal-card {
+    width: min(880px, 100%); max-height: 90vh; overflow-y: auto;
+    background: linear-gradient(180deg, #16223a, #101a2c);
+    border: 1px solid #2a3a58; border-radius: 16px;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .6);
+    animation: rise .18s ease-out;
+  }
+  @keyframes rise { from { transform: translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .modal-head {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+    padding: 16px 20px; border-bottom: 1px solid #24334f;
+  }
+  .modal-head h5 { margin: 0; font-size: 16px; font-weight: 700; }
+  .modal-head .meta { font-size: 11.5px; color: var(--muted); margin-top: 4px; font-family: Consolas, monospace; }
+  .modal-body { padding: 18px 20px 22px; }
+  .close-x {
+    border: 1px solid #2a3a58; background: #131f34; color: var(--muted);
+    width: 30px; height: 30px; border-radius: 8px; line-height: 1; font-size: 17px; flex: 0 0 auto;
+  }
+  .close-x:hover { color: #fff; border-color: #3b82f6; }
+
+  .section-label {
+    font-size: 12px; color: var(--muted); letter-spacing: .5px;
+    margin: 18px 0 8px; display: flex; align-items: center; gap: 8px;
+  }
+  .section-label::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, #24334f, transparent); }
+
+  #shapChart { width: 100%; height: 320px; }
+
+  .reason-list, .advice-list { list-style: none; padding: 0; margin: 0; }
+  .reason-list li {
+    position: relative; padding: 10px 12px 10px 32px; margin-bottom: 8px;
+    background: rgba(239, 68, 68, .06); border-left: 3px solid rgba(239, 68, 68, .55);
+    border-radius: 8px; font-size: 13px; line-height: 1.75; color: #dbe6f5;
+  }
+  .reason-list li .idx {
+    position: absolute; left: 10px; top: 11px; font-size: 11px; font-weight: 700;
+    color: #ff8a8a; font-family: Consolas, monospace;
+  }
+  .advice-list li {
+    position: relative; padding: 9px 12px 9px 30px; margin-bottom: 6px;
+    background: rgba(34, 197, 94, .06); border-left: 3px solid rgba(34, 197, 94, .5);
+    border-radius: 8px; font-size: 13px; line-height: 1.7; color: #d8ead9;
+  }
+  .advice-list li::before { content: "✓"; position: absolute; left: 10px; color: var(--success); font-weight: 700; }
+
+  .math-box {
+    background: #0d1626; border: 1px solid #22304a; border-radius: 10px;
+    padding: 12px 14px; font-family: Consolas, "Courier New", monospace;
+    font-size: 12px; color: #a9c0dd; line-height: 1.9;
+  }
+  .math-box .ok { color: var(--success); }
+  .math-box .bad { color: var(--danger); }
+
+  details summary {
+    cursor: pointer; font-size: 12.5px; color: var(--muted); padding: 6px 0; outline: none;
+  }
+  details summary:hover { color: #9dc4ff; }
+
+  .rule-stats { display: flex; flex-wrap: wrap; gap: 8px; }
+  .stat-chip {
+    background: rgba(240, 136, 62, .10); border: 1px solid rgba(240, 136, 62, .38);
+    border-radius: 8px; padding: 7px 11px; font-size: 12px; color: #f3c79a;
+  }
+  .stat-chip b { color: #ffd9b5; font-family: Consolas, monospace; }
+
+  .summary-box {
+    background: rgba(59, 130, 246, .08); border: 1px solid rgba(59, 130, 246, .3);
+    border-radius: 10px; padding: 12px 14px; font-size: 13px; line-height: 1.75; color: #cfdef3;
+  }
+
+  /* ---------------- 拦截黑名单 ---------------- */
+  .block-list { display: flex; flex-wrap: wrap; gap: 10px; }
+  .block-item {
+    display: flex; align-items: center; gap: 10px;
+    background: rgba(240, 136, 62, .09);
+    border: 1px solid rgba(240, 136, 62, .38);
+    border-radius: 10px; padding: 8px 12px; font-size: 12.5px;
+  }
+  .block-item .ip { font-family: Consolas, "Courier New", monospace; color: #ffd9b5; font-weight: 700; }
+  .block-item .meta { color: #8ea3c2; font-size: 11.5px; line-height: 1.5; }
+  .block-item .tag {
+    font-size: 10.5px; padding: 2px 7px; border-radius: 6px;
+    border: 1px solid rgba(240, 136, 62, .5); color: #f6b26b;
+  }
+  .block-item .unblock {
+    font-size: 11.5px; padding: 3px 9px; border-radius: 7px;
+    border: 1px solid rgba(239, 68, 68, .5); color: #ffb4b4;
+    background: rgba(239, 68, 68, .08); cursor: pointer;
+  }
+  .block-item .unblock:hover { background: rgba(239, 68, 68, .2); }
+  .block-item.simulated { opacity: .78; }
+
+  .model-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+  .pill {
+    font-size: 11.5px; padding: 5px 10px; border-radius: 999px;
+    border: 1px solid #2a3a58; background: #0f1a2c; color: var(--muted);
+  }
+  .pill b { color: #dbe6f5; }
+
+  .toast-tip {
+    position: fixed; right: 24px; bottom: 24px; z-index: 2000;
+    background: #16223a; border: 1px solid #2a3a58; color: var(--text);
+    padding: 11px 16px; border-radius: 10px; font-size: 13px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, .45); display: none;
+  }
+  .toast-tip.show { display: block; animation: rise .18s ease-out; }
+  .toast-tip.err { border-color: rgba(239, 68, 68, .55); color: #ffc9c9; }
+
+  @media (max-width: 1200px) {
+    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+    .charts-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 720px) {
+    .kpi-grid { grid-template-columns: 1fr; }
+    .wrap { padding: 14px; }
+  }
+</style>
+</head>
+
+<body>
+<!-- ======================= 顶部导航 ======================= -->
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">🛡</div>
+    <div>
+      基于Python的DDoS流量检测系统
+      <small>LightGBM + TreeSHAP 实时检测与白盒归因</small>
+    </div>
+  </div>
+  <div class="ws-state">
+    <span class="ws-dot" id="wsDot"></span>
+    <span id="wsText">正在连接…</span>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- ======================= 控制面板 ======================= -->
+  <section class="panel controls">
+    <div class="ctrl-group" style="min-width: 340px;">
+      <label for="ifaceSelect">监听网卡</label>
+      <select class="form-select form-select-sm" id="ifaceSelect">
+        <option value="">自动（系统默认接口）</option>
+      </select>
+    </div>
+
+    <div class="ctrl-group">
+      <label>&nbsp;</label>
+      <button class="btn btn-primary btn-sm btn-monitor" id="btnMonitor">启动监控</button>
+    </div>
+
+    <div class="ctrl-group" style="min-width: 190px;">
+      <label for="targetIp">监听目标 IP（可选）</label>
+      <input class="form-control form-control-sm" id="targetIp" placeholder="留空 = 不过滤" />
+    </div>
+
+    <div class="ctrl-group">
+      <label>自动防火墙阻断</label>
+      <div class="form-check form-switch" style="padding-left: 2.6em;">
+        <input class="form-check-input" type="checkbox" id="mitigatorSwitch" checked />
+        <label class="form-check-label" for="mitigatorSwitch" id="mitigatorLabel"
+               style="font-size:12.5px;color:#22c55e;">已开启（模拟）</label>
+      </div>
+    </div>
+
+    <div class="ctrl-group thr-box">
+      <div class="thr-head">
+        <label for="thresholdRange">实时误报阈值</label>
+        <span class="thr-value" id="thrValue">0.95</span>
+      </div>
+      <input type="range" id="thresholdRange" min="0.50" max="0.99" step="0.01" value="0.95" />
+      <div class="thr-ticks"><span>0.50 灵敏</span><span>0.75</span><span>0.99 严格</span></div>
+    </div>
+
+    <div class="ctrl-group" style="margin-left:auto;">
+      <label>当前状态</label>
+      <div style="font-size:13px;color:#c9d8ef;">
+        <span id="runState" style="color:#8ea3c2;">未启动</span>
+        <span id="uptime" style="color:#5d7290;font-size:12px;margin-left:8px;"></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= 指标卡 ======================= -->
+  <section class="kpi-grid">
+    <div class="kpi">
+      <div class="k-label">实时总包数 / 总字节数</div>
+      <div class="k-main k-blue"><span id="kPkts">0</span> <span style="font-size:14px;color:#8ea3c2;">包</span></div>
+      <div class="k-sub">累计 <b id="kBytes">0 B</b> · 窗口 <b id="kWinPkts">0</b> 包</div>
+    </div>
+
+    <div class="kpi">
+      <div class="k-label">窗口总流数</div>
+      <div class="k-main"><span id="kFlows">0</span> <span style="font-size:14px;color:#8ea3c2;">条</span></div>
+      <div class="k-sub">
+        送模型 <b id="kEval">0</b> · 跳过 短流 <b id="kShort">0</b> / 零载荷 <b id="kZero">0</b>
+        / 续接 <b id="kCont">0</b> / 单向 <b id="kOneWay">0</b>
+      </div>
+    </div>
+
+    <div class="kpi">
+      <div class="k-label">正常流 / 超阈值 / 确认攻击</div>
+      <div class="k-main">
+        <span class="k-green" id="kNormal">0</span>
+        <span style="color:#3b4a63;font-size:18px;">/</span>
+        <span class="k-yellow" id="kAttack">0</span>
+        <span style="color:#3b4a63;font-size:18px;">/</span>
+        <span class="k-red" id="kConfirmed">0</span>
+      </div>
+      <div class="k-sub">SHAP 解释 <b id="kExplained">0</b> · 抑制 <b id="kSuppressed">0</b> · 规则告警 <b id="kRuleAlerts">0</b></div>
+    </div>
+
+    <div class="kpi">
+      <div class="k-label">单窗口处理耗时</div>
+      <div class="k-main k-yellow"><span id="kCost">0</span> <span style="font-size:14px;color:#8ea3c2;">ms</span></div>
+      <div class="k-sub">窗口序号 <b id="kSeq">-</b> · 异常占比 <b id="kRatio">0%</b></div>
+    </div>
+
+    <div class="kpi">
+      <div class="k-label">源端口熵 / 纯 SYN 占比</div>
+      <div class="k-main k-blue"><span id="kEntropy">0.00</span> <span style="font-size:13px;color:#8ea3c2;">bit</span></div>
+      <div class="k-sub">
+        SYN 占比 <b id="kSynRatio">0%</b> · 已拦截 <b id="kBlocked" style="color:#f0883e;">0</b> 个 IP
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= 图表 ======================= -->
+  <section class="charts-grid">
+    <div class="panel">
+      <div class="panel-title"><span class="bar"></span>实时流量趋势（最近 30 个窗口）</div>
+      <div id="trendChart"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-title"><span class="bar"></span>协议分布（本窗口流数）</div>
+      <div id="pieChart"></div>
+    </div>
+  </section>
+
+  <!-- ======================= 告警列表 ======================= -->
+  <section class="panel alerts-panel">
+    <div class="panel-title" style="justify-content:space-between;">
+      <span style="display:flex;align-items:center;gap:8px;">
+        <span class="bar"></span>实时告警流水（最近 200 条）
+      </span>
+      <span style="display:flex;gap:10px;align-items:center;">
+        <span style="font-size:12px;color:#5d7290;">共 <b id="alertCount" style="color:#9dc4ff;">0</b> 条</span>
+        <button class="btn-explain" id="btnClear">清空缓存</button>
+      </span>
+    </div>
+    <div class="table-wrap">
+      <table class="alerts">
+        <thead>
+          <tr>
+            <th style="width:88px;">时间</th>
+            <th style="width:120px;">检测引擎</th>
+            <th>源 → 目的</th>
+            <th style="width:150px;">置信度 / 规则</th>
+            <th style="width:72px;">级别</th>
+            <th style="width:120px;">操作</th>
+          </tr>
+        </thead>
+        <tbody id="alertBody">
+          <tr><td colspan="6" class="empty">暂无告警，点击「启动监控」开始采集流量</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <!-- ======================= 自动拦截黑名单 ======================= -->
+  <section class="panel block-panel">
+    <div class="panel-title" style="justify-content:space-between;">
+      <span style="display:flex;align-items:center;gap:8px;">
+        <span class="bar"></span>已自动拦截黑名单
+      </span>
+      <span style="display:flex;gap:10px;align-items:center;">
+        <span style="font-size:12px;color:#5d7290;">当前生效 <b id="blockActiveCount" style="color:#f0883e;">0</b> 个</span>
+        <button class="btn-explain" id="btnUnblockAll">全部解封</button>
+      </span>
+    </div>
+    <div class="block-list" id="blockList">
+      <div class="empty" style="padding:16px 0;">暂无拦截记录</div>
+    </div>
+  </section>
+</main>
+
+<!-- ======================= 白盒归因弹窗 ======================= -->
+<div class="modal-mask" id="explainModal">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div>
+        <h5 id="mdTitle">白盒归因</h5>
+        <div class="meta" id="mdMeta"></div>
+      </div>
+      <button class="close-x" id="mdClose">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="summary-box" id="mdSummary"></div>
+
+      <!-- 模型告警 -->
+      <div id="mdModelBlock">
+        <div class="model-head" id="mdPills"></div>
+        <div class="section-label">SHAP 特征贡献（红=推向攻击 / 蓝=推向正常，log-odds）</div>
+        <div id="shapChart"></div>
+
+        <div class="section-label">告警原因（中文归因）</div>
+        <ol class="reason-list" id="mdReasons"></ol>
+
+        <div class="section-label">处置建议</div>
+        <ul class="advice-list" id="mdAdvice"></ul>
+
+        <details>
+          <summary>数学一致性校验（sigmoid(sum(SHAP) + expected_value) 与模型概率对比）</summary>
+          <div class="math-box" id="mdMath"></div>
+        </details>
+      </div>
+
+      <!-- 规则告警 -->
+      <div id="mdRuleBlock">
+        <div class="section-label">规则命中详情</div>
+        <div class="rule-stats" id="mdRuleStats"></div>
+        <div class="section-label">告警原因</div>
+        <ol class="reason-list" id="mdRuleReasons"></ol>
+        <div class="section-label">处置建议</div>
+        <ul class="advice-list" id="mdRuleAdvice"></ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast-tip" id="toast"></div>
+
+<script>
+/* =====================================================================
+ *  状态与工具
+ * ===================================================================== */
+const MAX_WINDOW_POINTS = 30;
+const state = {
+  ws: null,
+  running: false,
+  threshold: 0.95,
+  iface: null,
+  startedAt: null,
+  alerts: [],        // 最近 200 条（按时间正序）
+  windows: [],       // {seq, normal, attack, ratio}
+  mitigator: { enabled: true, blocked: [] },
+  charts: { trend: null, pie: null, shap: null },
+  thrTimer: null,
+};
+
+const $ = (id) => document.getElementById(id);
+
+function escapeHtml(text) {
+  return String(text ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+function fmtNum(n) {
+  const v = Number(n || 0);
+  return v.toLocaleString('zh-CN');
+}
+
+function fmtBytes(n) {
+  let v = Number(n || 0);
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i += 1; }
+  return `${v.toFixed(i === 0 ? 0 : 2)} ${units[i]}`;
+}
+
+function fmtTime(iso) {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso).slice(11, 19);
+  const p = (x) => String(x).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+function fmtSci(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return String(n);
+  if (v === 0) return '0';
+  const a = Math.abs(v);
+  if (a >= 1e6) return v.toExponential(2);
+  if (a >= 1000) return v.toLocaleString('zh-CN', { maximumFractionDigits: 0 });
+  if (a >= 1) return v.toFixed(2);
+  return v.toFixed(4);
+}
+
+let toastTimer = null;
+function toast(msg, isError) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.className = `toast-tip show${isError ? ' err' : ''}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = 'toast-tip'; }, 3200);
+}
+
+/* =====================================================================
+ *  WebSocket
+ * ===================================================================== */
+function setWsState(kind, text) {
+  const dot = $('wsDot');
+  dot.className = `ws-dot ${kind}`;
+  $('wsText').textContent = text;
+}
+
+function connectWS() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const ws = new WebSocket(`${proto}://${location.host}/ws/realtime`);
+  state.ws = ws;
+
+  ws.onopen = () => {
+    setWsState('on', '实时通道已连接');
+    ws.send('ping');
+  };
+
+  ws.onmessage = (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch (e) { return; }
+    handleMessage(msg);
+  };
+
+  ws.onclose = () => {
+    setWsState('off', '连接断开，3 秒后重连…');
+    setTimeout(connectWS, 3000);
+  };
+
+  ws.onerror = () => setWsState('off', '连接异常');
+}
+
+function handleMessage(msg) {
+  switch (msg.type) {
+    case 'hello':
+      if (msg.status) applyStatus(msg.status);
+      if (msg.status && msg.status.mitigator) applyMitigator(msg.status.mitigator);
+      if (Array.isArray(msg.recent_alerts) && msg.recent_alerts.length) {
+        mergeAlerts(msg.recent_alerts);
+        renderAlerts();
+      }
+      break;
+    case 'window':
+      if (msg.status) applyStatus(msg.status);
+      if (msg.mitigator) applyMitigator(msg.mitigator);
+      updateKPI(msg.stats || {});
+      pushTrend(msg.stats || {});
+      updatePie((msg.stats || {}).protocol_dist || {});
+      if (Array.isArray(msg.alerts) && msg.alerts.length) {
+        mergeAlerts(msg.alerts);
+        renderAlerts();
+      }
+      break;
+    case 'mitigator':
+      if (msg.stats) applyMitigator(msg.stats);
+      break;
+    case 'status':
+      if (msg.status) applyStatus(msg.status);
+      break;
+    case 'config':
+      if (typeof msg.threshold === 'number') {
+        state.threshold = msg.threshold;
+        $('thresholdRange').value = String(msg.threshold);
+        $('thrValue').textContent = Number(msg.threshold).toFixed(2);
+      }
+      if (msg.status) applyStatus(msg.status);
+      break;
+    case 'alerts_cleared':
+      state.alerts = [];
+      renderAlerts();
+      break;
+    default:
+      break;
+  }
+}
+
+setInterval(() => {
+  if (state.ws && state.ws.readyState === WebSocket.OPEN) state.ws.send('ping');
+}, 20000);
+
+/* =====================================================================
+ *  状态与控制
+ * ===================================================================== */
+function applyStatus(status) {
+  state.running = !!status.running;
+  state.iface = status.iface || null;
+  state.startedAt = status.started_at || null;
+  if (typeof status.threshold === 'number' && document.activeElement !== $('thresholdRange')) {
+    state.threshold = status.threshold;
+    $('thresholdRange').value = String(status.threshold);
+    $('thrValue').textContent = Number(status.threshold).toFixed(2);
+  }
+
+  const btn = $('btnMonitor');
+  if (state.running) {
+    btn.textContent = '停止监控';
+    btn.className = 'btn btn-danger btn-sm btn-monitor';
+    $('runState').textContent = `监控中（${state.iface || '默认接口'}）`;
+    $('runState').style.color = '#22c55e';
+  } else {
+    btn.textContent = '启动监控';
+    btn.className = 'btn btn-primary btn-sm btn-monitor';
+    $('runState').textContent = '未启动';
+    $('runState').style.color = '#8ea3c2';
+    $('uptime').textContent = '';
+  }
+}
+
+function tickUptime() {
+  if (!state.running || !state.startedAt) return;
+  const sec = Math.max(0, Math.floor((Date.now() - new Date(state.startedAt).getTime()) / 1000));
+  const m = String(Math.floor(sec / 60)).padStart(2, '0');
+  const s = String(sec % 60).padStart(2, '0');
+  $('uptime').textContent = `已运行 ${m}:${s}`;
+}
+setInterval(tickUptime, 1000);
+
+async function loadInterfaces() {
+  try {
+    const resp = await fetch('/api/interfaces');
+    const data = await resp.json();
+    const select = $('ifaceSelect');
+    select.innerHTML = '<option value="">自动（系统默认接口）</option>';
+    (data.interfaces || []).forEach((it) => {
+      const opt = document.createElement('option');
+      opt.value = it.name;
+      opt.textContent = `${it.name}${it.ip ? '  (' + it.ip + ')' : ''}`;
+      select.appendChild(opt);
+    });
+    if (data.error) toast(data.error, true);
+  } catch (err) {
+    toast(`网卡列表加载失败: ${err}`, true);
+  }
+}
+
+async function toggleMonitor() {
+  const btn = $('btnMonitor');
+  btn.disabled = true;
+  try {
+    if (state.running) {
+      const resp = await fetch('/api/sniffer/stop', { method: 'POST' });
+      const data = await resp.json();
+      if (data.status) applyStatus(data.status);
+      toast('监控已停止');
+    } else {
+      btn.textContent = '启动中…';
+      const resp = await fetch('/api/sniffer/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          iface: $('ifaceSelect').value || null,
+          threshold: state.threshold,
+          target_ip: ($('targetIp').value || '').trim() || null,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.detail || '启动失败');
+      if (data.status) applyStatus(data.status);
+      toast('监控已启动');
+    }
+  } catch (err) {
+    toast(String(err.message || err), true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function onThresholdInput() {
+  const val = parseFloat($('thresholdRange').value);
+  state.threshold = val;
+  $('thrValue').textContent = val.toFixed(2);
+  clearTimeout(state.thrTimer);
+  state.thrTimer = setTimeout(pushThreshold, 260);
+}
+
+async function pushThreshold() {
+  try {
+    const resp = await fetch('/api/sniffer/threshold', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ value: state.threshold }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || '阈值更新失败');
+    if (data.status) applyStatus(data.status);
+  } catch (err) {
+    toast(String(err.message || err), true);
+  }
+}
+
+/* =====================================================================
+ *  指标卡
+ * ===================================================================== */
+function updateKPI(stats) {
+  $('kPkts').textContent = fmtNum(stats.total_packets);
+  $('kWinPkts').textContent = fmtNum(stats.total_packets);
+  $('kBytes').textContent = fmtBytes(stats.total_bytes);
+
+  $('kFlows').textContent = fmtNum(stats.total_flows);
+  $('kEval').textContent = fmtNum(stats.evaluated_flows);
+  $('kShort').textContent = fmtNum(stats.skipped_short_flows);
+  $('kZero').textContent = fmtNum(stats.skipped_zero_payload_flows);
+  $('kCont').textContent = fmtNum(stats.skipped_continuation_flows);
+  $('kOneWay').textContent = fmtNum(stats.skipped_tcp_one_way_flows);
+
+  $('kNormal').textContent = fmtNum(stats.normal_flows);
+  $('kAttack').textContent = fmtNum(stats.attack_flows);
+  $('kConfirmed').textContent = fmtNum(stats.confirmed_flows);
+  $('kExplained').textContent = fmtNum(stats.explained_flows);
+  $('kSuppressed').textContent = fmtNum(stats.suppressed_flows);
+  $('kRuleAlerts').textContent = fmtNum(stats.rule_alerts);
+
+  $('kCost').textContent = Number(stats.processing_ms || 0).toFixed(1);
+  $('kSeq').textContent = stats.window_seq ?? '-';
+  $('kRatio').textContent = `${(Number(stats.attack_ratio || 0) * 100).toFixed(1)}%`;
+  $('kEntropy').textContent = Number(stats.src_port_entropy || 0).toFixed(2);
+  $('kSynRatio').textContent = `${(Number(stats.syn_ratio || 0) * 100).toFixed(1)}%`;
+  $('kBlocked').textContent = fmtNum(stats.blocked_ips_count || 0);
+}
+
+/* =====================================================================
+ *  图表
+ * ===================================================================== */
+const AXIS_COLOR = '#5d7290';
+const SPLIT_COLOR = 'rgba(34, 48, 74, .8)';
+
+function initTrend() {
+  const el = $('trendChart');
+  state.charts.trend = echarts.init(el);
+  state.charts.trend.setOption({
+    grid: { left: 44, right: 18, top: 34, bottom: 26 },
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: 'rgba(15,26,44,.95)',
+      borderColor: '#2a3a58',
+      textStyle: { color: '#e6edf7', fontSize: 12 },
+    },
+    legend: {
+      data: ['正常流', '攻击流'],
+      right: 10, top: 2,
+      textStyle: { color: AXIS_COLOR, fontSize: 12 },
+      itemWidth: 12, itemHeight: 8,
+    },
+    xAxis: {
+      type: 'category',
+      boundaryGap: false,
+      data: [],
+      axisLine: { lineStyle: { color: '#22304a' } },
+      axisLabel: { color: AXIS_COLOR, fontSize: 11 },
+      axisTick: { show: false },
+    },
+    yAxis: {
+      type: 'value',
+      axisLabel: { color: AXIS_COLOR, fontSize: 11 },
+      splitLine: { lineStyle: { color: SPLIT_COLOR, type: 'dashed' } },
+    },
+    series: [
+      {
+        name: '正常流', type: 'line', smooth: true,
+        symbol: 'circle', symbolSize: 3, showSymbol: true,
+        data: [],
+        lineStyle: { color: '#22c55e', width: 2 },
+        areaStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: 'rgba(34,197,94,.28)' },
+            { offset: 1, color: 'rgba(34,197,94,.01)' },
+          ]),
+        },
+      },
+      {
+        name: '攻击流', type: 'line', smooth: true,
+        symbol: 'circle', symbolSize: 3, showSymbol: true,
+        data: [],
+        lineStyle: { color: '#ef4444', width: 2 },
+        areaStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: 'rgba(239,68,68,.30)' },
+            { offset: 1, color: 'rgba(239,68,68,.01)' },
+          ]),
+        },
+      },
+    ],
+  });
+}
+
+function pushTrend(stats) {
+  state.windows.push({
+    seq: stats.window_seq ?? state.windows.length + 1,
+    normal: Number(stats.normal_flows || 0),
+    attack: Number(stats.attack_flows || 0),
+  });
+  if (state.windows.length > MAX_WINDOW_POINTS) state.windows.shift();
+  if (!state.charts.trend) initTrend();
+  state.charts.trend.setOption({
+    xAxis: { data: state.windows.map((w) => `#${w.seq}`) },
+    series: [
+      { data: state.windows.map((w) => w.normal) },
+      { data: state.windows.map((w) => w.attack) },
+    ],
+  });
+}
+
+function initPie() {
+  state.charts.pie = echarts.init($('pieChart'));
+  state.charts.pie.setOption({
+    tooltip: {
+      trigger: 'item',
+      backgroundColor: 'rgba(15,26,44,.95)',
+      borderColor: '#2a3a58',
+      textStyle: { color: '#e6edf7', fontSize: 12 },
+      formatter: '{b}: {c} 条 ({d}%)',
+    },
+    legend: {
+      bottom: 0,
+      textStyle: { color: AXIS_COLOR, fontSize: 12 },
+      itemWidth: 10, itemHeight: 10,
+    },
+    series: [{
+      type: 'pie',
+      radius: ['48%', '72%'],
+      center: ['50%', '45%'],
+      avoidLabelOverlap: true,
+      itemStyle: { borderColor: '#121c2f', borderWidth: 2 },
+      label: { color: '#dbe6f5', fontSize: 11, formatter: '{b}\n{d}%' },
+      labelLine: { lineStyle: { color: '#2a3a58' }, length: 8, length2: 8 },
+      data: [],
+    }],
+  });
+}
+
+function updatePie(dist) {
+  const colors = { TCP: '#3b82f6', UDP: '#f59e0b', ICMP: '#a855f7', OTHER: '#64748b' };
+  const order = ['TCP', 'UDP', 'ICMP', 'OTHER'];
+  const data = order
+    .map((name) => ({ name, value: Number(dist[name] || 0) }))
+    .filter((d) => d.value > 0)
+    .map((d) => ({ ...d, itemStyle: { color: colors[d.name] } }));
+
+  if (!state.charts.pie) initPie();
+  state.charts.pie.setOption({
+    series: [{ data: data.length ? data : [{ name: '暂无数据', value: 1, itemStyle: { color: '#1e2a40' } }] }],
+  });
+}
+
+/* =====================================================================
+ *  告警列表
+ * ===================================================================== */
+function mergeAlerts(incoming) {
+  const seen = new Set(state.alerts.map((a) => a.alert_id));
+  incoming.forEach((a) => {
+    if (a && a.alert_id && !seen.has(a.alert_id)) {
+      state.alerts.push(a);
+      seen.add(a.alert_id);
+    }
+  });
+  if (state.alerts.length > 200) state.alerts = state.alerts.slice(-200);
+  $('alertCount').textContent = fmtNum(state.alerts.length);
+}
+
+function engineBadge(alert) {
+  const isModel = alert.source === 'model' || alert.engine === 'lightgbm';
+  return isModel
+    ? '<span class="badge-engine bg-model">LightGBM 白盒</span>'
+    : '<span class="badge-engine bg-rule">规则兜底</span>';
+}
+
+function confidenceText(alert) {
+  if (alert.source === 'rule' || alert.probability === null || alert.probability === undefined) {
+    return `<span style="color:#f6b26b;">${escapeHtml(alert.rule_name || '规则命中')}</span>`;
+  }
+  return `<span style="color:#9dc4ff;font-family:Consolas,monospace;">${(Number(alert.probability) * 100).toFixed(3)}%</span>`;
+}
+
+function renderAlerts() {
+  const tbody = $('alertBody');
+  if (!state.alerts.length) {
+    tbody.innerHTML = '<tr><td colspan="6" class="empty">暂无告警，点击「启动监控」开始采集流量</td></tr>';
+    $('alertCount').textContent = '0';
+    return;
+  }
+
+  const rows = state.alerts.slice(-120).reverse().map((a) => {
+    const isRule = a.source === 'rule' || a.engine === 'rule';
+    let flowHtml;
+    if (isRule) {
+      // 规则告警只有单一 IP 维度，按命中维度展示，避免出现 " -:- → x.x.x.x:- "
+      const role = (a.rule_stats || {}).matched_by || 'IP';
+      const ip = a.src_ip || a.dst_ip || '-';
+      flowHtml = `<span style="color:#f6b26b;">${escapeHtml(ip)}</span>`
+        + `<span style="color:#5d7290;margin-left:6px;">(${escapeHtml(role)})</span>`;
+    } else {
+      const src = `${escapeHtml(a.src_ip || '-')}:${escapeHtml(a.src_port ?? '-')}`;
+      const dst = `${escapeHtml(a.dst_ip || '-')}:${escapeHtml(a.dst_port ?? '-')}`;
+      flowHtml = `${src}<span class="arrow">→</span>${dst}`;
+    }
+    const sev = a.severity === 'high'
+      ? '<span class="sev-high">高危</span>'
+      : '<span class="sev-mid">中危</span>';
+    return `<tr>
+      <td style="color:#8ea3c2;font-family:Consolas,monospace;">${fmtTime(a.timestamp)}</td>
+      <td>${engineBadge(a)}</td>
+      <td class="flow-cell">${flowHtml}</td>
+      <td>${confidenceText(a)}</td>
+      <td>${sev}</td>
+      <td><button class="btn-explain" data-alert="${escapeHtml(a.alert_id)}">查看白盒归因</button></td>
+    </tr>`;
+  }).join('');
+
+  tbody.innerHTML = rows;
+  $('alertCount').textContent = fmtNum(state.alerts.length);
+}
+
+/* =====================================================================
+ *  白盒归因弹窗
+ * ===================================================================== */
+function openExplain(alertId) {
+  const alert = state.alerts.find((a) => a.alert_id === alertId);
+  if (!alert) { toast('未找到该告警（可能已被清空）', true); return; }
+
+  const isModel = alert.source === 'model' || alert.engine === 'lightgbm';
+  $('mdTitle').textContent = isModel ? 'LightGBM 白盒归因' : '规则兜底告警详情';
+  $('mdMeta').textContent = `${alert.alert_id || '-'} · ${alert.timestamp || '-'}`;
+  $('mdSummary').textContent = alert.summary || '（无摘要）';
+
+  $('mdModelBlock').style.display = isModel ? 'block' : 'none';
+  $('mdRuleBlock').style.display = isModel ? 'none' : 'block';
+
+  if (isModel) renderModelExplain(alert);
+  else renderRuleExplain(alert);
+
+  $('explainModal').classList.add('show');
+  document.body.style.overflow = 'hidden';
+
+  if (isModel) {
+    setTimeout(() => {
+      const chart = ensureShapChart();
+      chart.resize();
+      chart.setOption(buildShapOption(alert.shap_chart_data || []), true);
+    }, 40);
+  }
+}
+
+function closeExplain() {
+  $('explainModal').classList.remove('show');
+  document.body.style.overflow = '';
+}
+
+function renderModelExplain(alert) {
+  const pills = [
+    `<span class="pill">概率 <b>${(Number(alert.probability || 0) * 100).toFixed(4)}%</b></span>`,
+    `<span class="pill">阈值 <b>${Number(alert.threshold || 0).toFixed(2)}</b></span>`,
+    `<span class="pill">级别 <b>${alert.severity === 'high' ? '高危' : '中危'}</b></span>`,
+  ];
+  if (alert.protocol_name) {
+    pills.push(`<span class="pill">协议 <b>${escapeHtml(alert.protocol_name)}</b></span>`);
+  }
+  if (alert.src_port !== undefined && alert.dst_port !== undefined) {
+    pills.push(`<span class="pill">流 <b>${escapeHtml(alert.src_port)}→${escapeHtml(alert.dst_port)}</b></span>`);
+  }
+  $('mdPills').innerHTML = pills.join('');
+
+  $('mdReasons').innerHTML = (alert.human_readable_reasons || [])
+    .map((r, i) => `<li><span class="idx">${i + 1}</span>${escapeHtml(r)}</li>`)
+    .join('') || '<li>（未生成归因文本）</li>';
+
+  $('mdAdvice').innerHTML = (alert.disposal_advice || [])
+    .map((r) => `<li>${escapeHtml(r)}</li>`)
+    .join('') || '<li>（无处置建议）</li>';
+
+  $('mdMath').innerHTML = buildMathHtml(alert.explain_math || {});
+}
+
+function buildMathHtml(m) {
+  if (!m || Object.keys(m).length === 0) return '（本次告警没有数学校验数据）';
+  const ok = m.math_consistent !== false;
+  const pairs = [
+    ['expected_value (log-odds)', m.expected_value_logodds],
+    ['sum(SHAP)', m.sum_shap_logodds],
+    ['sum + expected_value', m.log_odds_total],
+    ['sigmoid(...)', m.reconstructed_probability],
+    ['model.predict_proba', m.model_probability],
+  ];
+  const rows = pairs
+    .filter(([, v]) => v !== undefined && v !== null)
+    .map(([k, v]) => `<div>${escapeHtml(k)} = ${escapeHtml(v)}</div>`);
+  if (m.abs_diff !== undefined && m.abs_diff !== null) {
+    rows.push(
+      `<div>|差值| = ${escapeHtml(m.abs_diff)} `
+      + `<span class="${ok ? 'ok' : 'bad'}">${ok ? '✓ 一致' : '✗ 不一致'}</span></div>`
+    );
+  }
+  return rows.join('');
+}
+
+function renderRuleExplain(alert) {
+  const stats = alert.rule_stats || {};
+  const labelMap = {
+    src_ip: '源 IP', dst_ip: '目的 IP', window_sec: '统计窗口(秒)',
+    zero_payload_tcp_flows: '零载荷流数', flow_threshold: '告警阈值',
+    matched_by: '命中维度', pps: '包速率', pkt_threshold: '包速率阈值',
+    conn_count: '并发连接数', conn_threshold: '连接阈值',
+    active_links: '同期活跃连接', zero_payload_ratio: '零载荷占比',
+  };
+  const chips = Object.entries(stats).map(([k, v]) => {
+    const label = labelMap[k] || k;
+    return `<span class="stat-chip">${escapeHtml(label)} <b>${escapeHtml(v)}</b></span>`;
+  });
+  $('mdRuleStats').innerHTML = chips.join('') || '<span class="stat-chip">无统计数据</span>';
+
+  $('mdRuleReasons').innerHTML = (alert.human_readable_reasons || [])
+    .map((r, i) => `<li><span class="idx">${i + 1}</span>${escapeHtml(r)}</li>`)
+    .join('') || '<li>（无原因文本）</li>';
+
+  $('mdRuleAdvice').innerHTML = (alert.disposal_advice || [])
+    .map((r) => `<li>${escapeHtml(r)}</li>`)
+    .join('') || '<li>（无处置建议）</li>';
+}
+
+function ensureShapChart() {
+  if (!state.charts.shap) {
+    state.charts.shap = echarts.init($('shapChart'));
+  }
+  return state.charts.shap;
+}
+
+function buildShapOption(items) {
+  // ECharts 类目轴自下而上绘制，反转后最大值显示在顶部
+  const data = items.slice(0, 8).reverse();
+  const names = data.map((d) => d.cn_name || d.feature);
+  const values = data.map((d) => Number(d.shap_value || 0));
+
+  return {
+    grid: { left: 128, right: 74, top: 12, bottom: 26 },
+    tooltip: {
+      trigger: 'item',
+      backgroundColor: 'rgba(15,26,44,.96)',
+      borderColor: '#2a3a58',
+      textStyle: { color: '#e6edf7', fontSize: 12 },
+      formatter: (p) => {
+        const d = data[p.dataIndex];
+        const pct = Number(d.contribution_pct || 0);
+        return [
+          `<b>${escapeHtml(d.cn_name || d.feature)}</b>`,
+          `当前值：${fmtSci(d.value)}`,
+          `正常均值：${fmtSci(d.baseline_mean)}`,
+          `95 分位：${fmtSci(d.baseline_p95)}`,
+          `SHAP：${Number(d.shap_value).toFixed(4)}（log-odds）`,
+          `正向贡献占比：${pct.toFixed(1)}%`,
+          d.impact === 'attack' ? '方向：推向攻击' : '方向：推向正常',
+        ].join('<br/>');
+      },
+    },
+    xAxis: {
+      type: 'value',
+      axisLabel: { color: AXIS_COLOR, fontSize: 11 },
+      splitLine: { lineStyle: { color: SPLIT_COLOR, type: 'dashed' } },
+      axisLine: { show: false },
+    },
+    yAxis: {
+      type: 'category',
+      data: names,
+      axisLabel: { color: '#dbe6f5', fontSize: 11.5 },
+      axisLine: { lineStyle: { color: '#22304a' } },
+      axisTick: { show: false },
+    },
+    series: [{
+      type: 'bar',
+      barWidth: '58%',
+      data: values.map((v, i) => ({
+        value: v,
+        itemStyle: {
+          color: v >= 0 ? 'rgba(239,68,68,.85)' : 'rgba(59,130,246,.85)',
+          borderRadius: v >= 0 ? [0, 4, 4, 0] : [4, 0, 0, 4],
+        },
+        label: {
+          show: true,
+          position: v >= 0 ? 'right' : 'left',
+          color: v >= 0 ? '#ff9d9d' : '#9dc4ff',
+          fontSize: 11,
+          formatter: () => (v >= 0 ? '+' : '') + v.toFixed(2),
+        },
+      })),
+      markLine: {
+        silent: true,
+        symbol: 'none',
+        lineStyle: { color: '#3b4a63', type: 'solid', width: 1 },
+        data: [{ xAxis: 0 }],
+      },
+    }],
+  };
+}
+
+/* =====================================================================
+ *  自动阻断
+ * ===================================================================== */
+function applyMitigator(m) {
+  if (!m) return;
+  state.mitigator = m;
+  const sw = $('mitigatorSwitch');
+  const label = $('mitigatorLabel');
+  sw.checked = !!m.enabled;
+  if (!m.enabled) {
+    label.textContent = '已关闭';
+    label.style.color = '#8ea3c2';
+  } else if (m.mode === 'real') {
+    label.textContent = '已开启（生效）';
+    label.style.color = '#22c55e';
+  } else {
+    label.textContent = '已开启（模拟）';
+    label.style.color = '#f59e0b';
+  }
+  const active = Number(m.active_blocks || 0);
+  $('kBlocked').textContent = fmtNum(active);
+  $('blockActiveCount').textContent = fmtNum(active);
+  renderBlocks(m.blocked || []);
+}
+
+function renderBlocks(items) {
+  const box = $('blockList');
+  if (!items.length) {
+    box.innerHTML = '<div class="empty" style="padding:16px 0;">暂无拦截记录</div>';
+    return;
+  }
+  box.innerHTML = items.map((b) => `
+    <div class="block-item ${b.method === 'simulated' ? 'simulated' : ''}">
+      <span class="ip">${escapeHtml(b.ip)}</span>
+      <span class="meta">
+        ${fmtTime(b.blocked_at)}<br/>
+        <span class="tag">${escapeHtml(b.engine || 'unknown')}</span>
+        ${b.method === 'simulated' ? '模拟拦截' : escapeHtml(b.method)}
+      </span>
+      <button class="unblock" data-ip="${escapeHtml(b.ip)}">解封</button>
+    </div>`).join('');
+}
+
+async function toggleMitigator(checked) {
+  try {
+    const resp = await fetch('/api/mitigator/toggle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: checked }),
+    });
+    const data = await resp.json();
+    if (data.stats) applyMitigator(data.stats);
+    toast(checked ? '自动阻断已开启' : '自动阻断已关闭');
+  } catch (err) {
+    toast(String(err), true);
+  }
+}
+
+async function unblockIp(ip) {
+  try {
+    const resp = await fetch('/api/mitigator/unblock', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ip }),
+    });
+    const data = await resp.json();
+    if (data.stats) applyMitigator(data.stats);
+    toast(data.ok ? `已解封 ${ip}` : `解封失败：${data.skipped || '未知原因'}`, !data.ok);
+  } catch (err) {
+    toast(String(err), true);
+  }
+}
+
+/* =====================================================================
+ *  初始化
+ * ===================================================================== */
+function bindEvents() {
+  $('btnMonitor').addEventListener('click', toggleMonitor);
+  $('thresholdRange').addEventListener('input', onThresholdInput);
+  $('mitigatorSwitch').addEventListener('change', (e) => toggleMitigator(e.target.checked));
+  $('btnUnblockAll').addEventListener('click', async () => {
+    const items = (state.mitigator && state.mitigator.blocked) || [];
+    if (!items.length) { toast('当前没有需要解封的 IP'); return; }
+    for (const b of items) await unblockIp(b.ip);
+    toast(`已解封 ${items.length} 个 IP`);
+  });
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('.unblock[data-ip]');
+    if (btn) unblockIp(btn.getAttribute('data-ip'));
+  });
+  $('mdClose').addEventListener('click', closeExplain);
+  $('explainModal').addEventListener('click', (e) => {
+    if (e.target.id === 'explainModal') closeExplain();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $('explainModal').classList.contains('show')) closeExplain();
+  });
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('.btn-explain[data-alert]');
+    if (btn) openExplain(btn.getAttribute('data-alert'));
+  });
+  $('btnClear').addEventListener('click', async () => {
+    try {
+      await fetch('/api/alerts', { method: 'DELETE' });
+      state.alerts = [];
+      renderAlerts();
+      toast('告警缓存已清空');
+    } catch (err) {
+      toast(String(err), true);
+    }
+  });
+  window.addEventListener('resize', () => {
+    Object.values(state.charts).forEach((c) => c && c.resize());
+  });
+}
+
+async function bootstrapPage() {
+  bindEvents();
+  initTrend();
+  initPie();
+  updatePie({});
+
+  try {
+    const resp = await fetch('/api/status');
+    const status = await resp.json();
+    applyStatus(status);
+    // 页面在监控启动后才打开时，用最近一个窗口把 KPI / 图表灌上，避免首屏空白
+    if (status.last_window) {
+      updateKPI(status.last_window);
+      pushTrend(status.last_window);
+      updatePie(status.last_window.protocol_dist || {});
+    }
+  } catch (e) { /* 忽略 */ }
+
+  await loadInterfaces();
+  connectWS();
+
+  // 首次加载时回填最近告警（即便 WebSocket 还没连上）
+  try {
+    const resp = await fetch('/api/alerts');
+    const data = await resp.json();
+    if (Array.isArray(data.alerts) && data.alerts.length) {
+      mergeAlerts(data.alerts);
+      renderAlerts();
+    }
+  } catch (e) { /* 忽略 */ }
+}
+
+if (typeof echarts === 'undefined') {
+  document.addEventListener('DOMContentLoaded', () => {
+    document.body.innerHTML =
+      '<div style="padding:40px;color:#ffb4b4;font-family:Microsoft YaHei;">ECharts 加载失败，请检查网络或更换 CDN。</div>';
+  });
+} else {
+  bootstrapPage();
+}
+</script>
+</body>
+</html>
